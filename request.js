@@ -3,7 +3,7 @@
  * Handles form submission, API calls, and request management
  */
 
-const API_URL = 'http://localhost:5000';
+const API_URL = '';
 
 function escapeRequestHtml(value) {
     return String(value ?? '')
