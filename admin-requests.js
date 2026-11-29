@@ -3,7 +3,7 @@
  * Dashboard for viewing and managing blood requests
  */
 
-const API_URL = 'http://localhost:5000';
+const API_URL = '';
 
 function getAdminToken() {
     try {
