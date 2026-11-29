@@ -1,4 +1,4 @@
-const API_URL = 'http://localhost:5000';
+const API_URL = '';
 
 function getAdminToken() {
     try {
@@ -144,7 +144,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 // Password Change Modal Functions
-const API_URL_PASSWORD = 'http://localhost:5000';
+const API_URL_PASSWORD = '';
 
 function openPasswordModal(email, fullName) {
     document.getElementById('changePasswordForm').reset();
