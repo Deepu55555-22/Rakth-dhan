@@ -202,7 +202,7 @@ const initRegisterForm = () => {
         };
 
         try {
-            const response = await fetch('http://localhost:5000/register', {
+            const response = await fetch('/register', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -234,7 +234,7 @@ const initLoginForm = () => {
         const password = getById('login-password').value;
 
         try {
-            const response = await fetch('http://localhost:5000/login', {
+            const response = await fetch('/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email, password })
@@ -353,7 +353,7 @@ const loadBloodDemandPrediction = async () => {
 
     try {
         const session = JSON.parse(localStorage.getItem(userSessionKey) || '{}');
-        const response = await fetch('http://localhost:5000/blood-demand-prediction', {
+        const response = await fetch('/blood-demand-prediction', {
             headers: { Authorization: `Bearer ${session.token || ''}` }
         });
         if (!response.ok) {
