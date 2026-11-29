@@ -491,62 +491,65 @@ app.get('/requests/:email', requireUser, async (req, res) => {
     res.json({ success: true, requests: requests.map(mapRequestForClient) });
 });
 
+// CHANGED: simpler queries that also work on TiDB
 app.get('/requests', requireAdmin, async (req, res) => {
-    const conditions = [];
-    const params = [];
-    for (const field of ['status', 'bloodGroup', 'state', 'city']) {
-        if (req.query[field] === undefined || req.query[field] === '') continue;
-        const value = String(req.query[field]).trim();
-        if (value.length > 100) return res.status(400).json({ success: false, message: `Invalid ${field} filter.` });
-        if (field === 'status' && !VALID_REQUEST_STATUSES.has(value)) {
-            return res.status(400).json({ success: false, message: 'Invalid status filter.' });
+    try {
+        const conditions = [];
+        const params = [];
+        for (const field of ['status', 'bloodGroup', 'state', 'city']) {
+            if (req.query[field] === undefined || req.query[field] === '') continue;
+            const value = String(req.query[field]).trim();
+            if (value.length > 100) return res.status(400).json({ success: false, message: `Invalid ${field} filter.` });
+            if (field === 'status' && !VALID_REQUEST_STATUSES.has(value)) {
+                return res.status(400).json({ success: false, message: 'Invalid status filter.' });
+            }
+            conditions.push(`\`${field}\` = ?`);
+            params.push(value);
         }
-        conditions.push(`r.${field} = ?`);
-        params.push(value);
-    }
-    const requestedLimit = Number(req.query.limit || 100);
-    if (!Number.isInteger(requestedLimit) || requestedLimit < 1) {
-        return res.status(400).json({ success: false, message: 'Limit must be a positive integer.' });
-    }
-    const limit = Math.min(requestedLimit, 500);
-    const [rows] = await pool.execute(
-        `SELECT r.*,
-                d.donorEmail AS donationDonorEmail,
-                d.unitsDonated AS donationUnitsDonated,
-                d.donationDate AS donationDate,
-                u.firstName AS donorFirstName,
-                u.lastName AS donorLastName
-         FROM rd_blood_requests r
-         LEFT JOIN rd_donations d
-           ON d.request_db_id = r.id
-           OR d.requestId COLLATE utf8mb4_0900_ai_ci = CAST(r.id AS CHAR) COLLATE utf8mb4_0900_ai_ci
-           OR (r.legacyId IS NOT NULL AND
-               d.requestId COLLATE utf8mb4_0900_ai_ci = CAST(r.legacyId AS CHAR) COLLATE utf8mb4_0900_ai_ci)
-           OR (r.source_id IS NOT NULL AND
-               d.requestId COLLATE utf8mb4_0900_ai_ci = r.source_id COLLATE utf8mb4_0900_ai_ci)
-         LEFT JOIN rd_users u
-           ON u.email COLLATE utf8mb4_0900_ai_ci = d.donorEmail COLLATE utf8mb4_0900_ai_ci
-         ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''}
-         ORDER BY r.updatedAt DESC
-         LIMIT ?`,
-        [...params, limit]
-    );
-    const grouped = new Map();
-    for (const row of rows) {
-        if (!grouped.has(row.id)) {
-            grouped.set(row.id, { ...mapRequestForClient(row), donations: [] });
+        const requestedLimit = Number(req.query.limit || 100);
+        if (!Number.isInteger(requestedLimit) || requestedLimit < 1) {
+            return res.status(400).json({ success: false, message: 'Limit must be a positive integer.' });
         }
-        if (row.donationDonorEmail) {
-            const name = `${row.donorFirstName || ''} ${row.donorLastName || ''}`.trim();
-            grouped.get(row.id).donations.push({
-                donorName: name || row.donationDonorEmail,
-                donorEmail: row.donationDonorEmail,
-                unitsDonated: row.donationUnitsDonated,
-                donationDate: row.donationDate
-            });
+        const limit = Math.min(requestedLimit, 500);
+
+        const [requests] = await pool.query(
+            `SELECT * FROM rd_blood_requests
+             ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''}
+             ORDER BY updatedAt DESC
+             LIMIT ${limit}`,
+            params
+        );
+
+        const donationsByRequest = new Map();
+        if (requests.length) {
+            const [donations] = await pool.query(
+                `SELECT d.request_db_id, d.donorEmail, d.unitsDonated, d.donationDate,
+                        u.firstName, u.lastName
+                 FROM rd_donations d
+                 LEFT JOIN rd_users u ON u.id = d.donor_user_id
+                 WHERE d.request_db_id IN (?)`,
+                [requests.map(r => r.id)]
+            );
+            for (const d of donations) {
+                if (!donationsByRequest.has(d.request_db_id)) donationsByRequest.set(d.request_db_id, []);
+                const name = `${d.firstName || ''} ${d.lastName || ''}`.trim();
+                donationsByRequest.get(d.request_db_id).push({
+                    donorName: name || d.donorEmail,
+                    donorEmail: d.donorEmail,
+                    unitsDonated: d.unitsDonated,
+                    donationDate: d.donationDate
+                });
+            }
         }
+
+        res.json(requests.map(row => ({
+            ...mapRequestForClient(row),
+            donations: donationsByRequest.get(row.id) || []
+        })));
+    } catch (error) {
+        console.error('Loading requests failed:', error);
+        res.status(500).json({ success: false, message: 'Failed to load requests' });
     }
-    res.json([...grouped.values()]);
 });
 
 app.get('/request/:id', requireAdmin, async (req, res) => {
@@ -572,31 +575,37 @@ app.get('/requests-stats', requireAdmin, async (req, res) => {
     })));
 });
 
+// CHANGED: pool.query with a fixed LIMIT instead of a LIMIT parameter
 app.get('/admin/requests', requireAdmin, async (req, res) => {
-    const conditions = [];
-    const params = [];
-    for (const field of ['status', 'bloodGroup', 'state', 'city']) {
-        if (req.query[field] === undefined || req.query[field] === '') continue;
-        const value = String(req.query[field]).trim();
-        if (field === 'status' && !VALID_REQUEST_STATUSES.has(value)) {
-            return res.status(400).json({ success: false, message: 'Invalid status filter.' });
+    try {
+        const conditions = [];
+        const params = [];
+        for (const field of ['status', 'bloodGroup', 'state', 'city']) {
+            if (req.query[field] === undefined || req.query[field] === '') continue;
+            const value = String(req.query[field]).trim();
+            if (field === 'status' && !VALID_REQUEST_STATUSES.has(value)) {
+                return res.status(400).json({ success: false, message: 'Invalid status filter.' });
+            }
+            if (value.length > 100) return res.status(400).json({ success: false, message: `Invalid ${field} filter.` });
+            conditions.push(`\`${field}\` = ?`);
+            params.push(value);
         }
-        if (value.length > 100) return res.status(400).json({ success: false, message: `Invalid ${field} filter.` });
-        conditions.push(`\`${field}\` = ?`);
-        params.push(value);
+        const requestedLimit = Number(req.query.limit || 100);
+        if (!Number.isInteger(requestedLimit) || requestedLimit < 1) {
+            return res.status(400).json({ success: false, message: 'Limit must be a positive integer.' });
+        }
+        const limit = Math.min(requestedLimit, 500);
+        const [requests] = await pool.query(
+            `SELECT * FROM rd_blood_requests
+             ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''}
+             ORDER BY updatedAt DESC LIMIT ${limit}`,
+            params
+        );
+        res.json({ success: true, requests: requests.map(mapRequestForClient) });
+    } catch (error) {
+        console.error('Loading admin requests failed:', error);
+        res.status(500).json({ success: false, message: 'Failed to load requests' });
     }
-    const requestedLimit = Number(req.query.limit || 100);
-    if (!Number.isInteger(requestedLimit) || requestedLimit < 1) {
-        return res.status(400).json({ success: false, message: 'Limit must be a positive integer.' });
-    }
-    const limit = Math.min(requestedLimit, 500);
-    const [requests] = await pool.execute(
-        `SELECT * FROM rd_blood_requests
-         ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''}
-         ORDER BY updatedAt DESC LIMIT ?`,
-        [...params, limit]
-    );
-    res.json({ success: true, requests: requests.map(mapRequestForClient) });
 });
 
 app.get('/admin/stats', requireAdmin, async (req, res) => {
