@@ -7,7 +7,10 @@ const mysqlConfig = {
     port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER || 'root',
     password: process.env.MYSQL_PASSWORD || '',
-    database: process.env.MYSQL_DATABASE || 'rakthdhan'
+     database: process.env.MYSQL_DATABASE || 'rakthdhan',
+    ssl: process.env.MYSQL_SSL === 'true'
+        ? { minVersion: 'TLSv1.2', rejectUnauthorized: true }
+        : undefined
 };
 
 const pool = mysql.createPool({
