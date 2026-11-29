@@ -202,6 +202,11 @@
     </div>
 
     <script>
+        // CHANGED: works on your PC and on Render
+        const API_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+            ? 'http://localhost:5000'
+            : window.location.origin;
+
         /**
          * Handle admin login form submission
          */
@@ -220,7 +225,7 @@
             // Show loading spinner
             loadingSpinner.classList.add('show');
 
-            fetch('http://localhost:5000/admin/login', {
+            fetch(`${API_URL}/admin/login`, { // CHANGED
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username, password })
