@@ -1,7 +1,9 @@
 // Admin Panel JavaScript - Blood Donation Platform
 // Handles authentication, request notifications, user management, and analytics
 
-const API_URL = 'http://localhost:5000';
+const API_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+    ? 'http://localhost:5000'
+    : window.location.origin;
 let currentPage = 'dashboard';
 let allRequests = [];
 let allUsers = [];
