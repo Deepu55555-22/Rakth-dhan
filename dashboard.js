@@ -96,7 +96,7 @@ async function checkAuthentication() {
     }
 
     try {
-        const response = await fetch(`http://localhost:5000/user/${encodeURIComponent(sessionData.email)}`, {
+        const response = await fetch(`/user/${encodeURIComponent(sessionData.email)}`, {
             headers: { Authorization: `Bearer ${sessionData.token || ''}` }
         });
         if (!response.ok) {
@@ -232,7 +232,7 @@ function loadUserData() {
         const email = sessionData.email;
 
         // Fetch fresh user data from backend API in background
-        fetch(`http://localhost:5000/user/${encodeURIComponent(email)}`, {
+        fetch(`/user/${encodeURIComponent(email)}`, {
             headers: { Authorization: `Bearer ${sessionData.token || ''}` }
         })
             .then(response => {
